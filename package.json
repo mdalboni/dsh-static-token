@@ -1,6 +1,6 @@
 {
   "name": "dsh-static-token",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "keywords": [
     "dsh",
     "plugin",
@@ -17,6 +17,9 @@
   },
   "bugs": {
     "url": "https://github.com/mdalboni/dsh-static-token/issues"
+  },
+  "scripts": {
+    "test": "node --test test.js"
   },
   "type": "module",
   "main": "index.js",

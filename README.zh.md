@@ -10,7 +10,10 @@
 
 ## 解决方案
 
-`dsh-static-token` 通过钩子接入 `connection` 服务，使用通过环境变量或插件配置定义的固定令牌，覆盖系统自动生成的随机令牌。
+在 DSH < 0.4.0 上，`dsh-static-token` 通过钩子接入 `connection` 服务，使用通过环境变量或插件配置定义的固定令牌，覆盖系统自动生成的随机令牌。自 DSH 0.4.0 起，启动令牌已成为 `@deepseek-ai/dsh-host-authentication-token` 的私有局部变量，`ctx.connection` 只暴露 `connection:authentication` 注册表，因此本插件额外做两件事：
+
+- 以 `{ prepend: true }` 前置一个 `webserver/request` handler（无论插件加载顺序如何都排在 host-authentication-token 的 handler 之前），把命中的 `GET /?token=<固定令牌>` 换成插件自签的 HMAC cookie（`dsh-static-<authority>`，密钥为 `sha256(token)`）并重定向到 `./`；其它 token 一律交回原有的进程启动令牌处理；
+- 注册一个 `connection:authentication` provider，接受查询参数形式的固定令牌与上述 cookie，使 `/api/*` 等 `auth: required` 路由在换 cookie 之后放行。轮换令牌会使已签发的 cookie 立即失效。
 
 ---
 
@@ -21,6 +24,7 @@
 - **高优先级环境变量：** 优先读取进程环境变量 `DSH_WEB_TOKEN`，支持配置文件作为降级方案。
 - **无缝集成反向代理：** 简化书签管理或 Forward-auth 配置，无需频繁查看服务器日志。
 - **零开销：** 纯 ESM 实现，无外部运行时依赖，资源占用极小。
+- **支持 DSH 0.4.0+：** 走 `connection:authentication` 注册表；旧的 `ctx.connection.browserAuth.launchToken` 改写作为旧版 profile 的回退保留。
 
 ---
 
@@ -28,7 +32,7 @@
 
 1. **口令强度：** 启动时会校验令牌长度，少于 16 字符将报错拒绝启动。建议使用长随机字符（如 `openssl rand -hex 24`）。
 2. **反向代理与 Host 校验：** 在反向代理（如 Traefik、Nginx、Caddy）场景下，宿主 DSH 原生 connection 服务要求将代理域名配置在宿主的 `trustedHosts` 中。本插件仅负责令牌配置，不负责 Host 头部鉴权设置。
-3. **宿主私有字段说明：** 本插件通过改写宿主内部字段（`ctx.connection.browserAuth.launchToken`）实现。若上游 DSH 对 connection 内部架构进行大版本重构，可能需要适配更新。
+3. **宿主私有字段说明：** 在 DSH < 0.4.0 上本插件改写宿主内部字段（`ctx.connection.browserAuth.launchToken`）；在 DSH >= 0.4.0 上 cookie 由插件自行签名（HMAC-SHA256，密钥派生自固定令牌）并绑定请求 authority。若上游 DSH 对 connection 内部架构进行大版本重构，可能需要适配更新。
 
 ---
 
@@ -97,7 +101,7 @@ DSH 将设置标准的 30 天会话 Cookie，并重定向至干净的 URL。
 使用 Node.js 运行内置测试：
 
 ```bash
-node test.js
+node --test test.js
 ```
 
 ---
