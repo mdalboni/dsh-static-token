@@ -12,7 +12,10 @@ By default, DSH generates an ephemeral, in-memory launch token every time the se
 
 ## The Solution
 
-`dsh-static-token` hooks into the `connection` service and overrides the generated launch token with a fixed token defined via an environment variable or profile configuration. 
+On DSH < 0.4.0, `dsh-static-token` hooks into the `connection` service and overrides the generated launch token with a fixed token defined via an environment variable or profile configuration. Since DSH 0.4.0 the launch token is a private local of `@deepseek-ai/dsh-host-authentication-token` and `ctx.connection` only exposes the `connection:authentication` registry, so the plugin additionally:
+
+- prepends a `webserver/request` handler (`{ prepend: true }`, so it runs before host-authentication-token's handler regardless of plugin load order) that exchanges a matching `GET /?token=<static>` for the plugin's own HMAC-signed cookie (`dsh-static-<authority>` keyed by `sha256(token)`) and redirects to `./`; any other token falls through to the process launch token unchanged;
+- registers a `connection:authentication` provider accepting the static token as a query parameter and the minted cookie, so `/api/*` and other `auth: required` routes admit it after the index exchange. Rotating the token invalidates outstanding cookies.
 
 ---
 
@@ -23,6 +26,7 @@ By default, DSH generates an ephemeral, in-memory launch token every time the se
 - **Environment Variable Priority:** Reads `DSH_WEB_TOKEN` from the process environment first, with fallback to profile plugin configuration.
 - **Seamless Reverse Proxy Integration:** Simplifies setting up bookmarks or forward-auth setups without constantly tracking server logs.
 - **Zero Overhead:** Pure ESM, no external runtime dependencies, minimal memory footprint.
+- **DSH 0.4.0+ Support:** Works through the `connection:authentication` registry; the legacy `ctx.connection.browserAuth.launchToken` override is kept as a fallback for older profiles.
 
 ---
 
@@ -30,7 +34,7 @@ By default, DSH generates an ephemeral, in-memory launch token every time the se
 
 1. **Token Strength:** Tokens shorter than 16 characters are rejected on startup. Use a long, cryptographically random string (e.g. `openssl rand -hex 24`).
 2. **Reverse Proxy & Host Header:** When running behind a reverse proxy (Traefik, Nginx, Caddy), DSH's native connection plugin requires proxy domains to be listed under `trustedHosts` in your DSH configuration (e.g., `dsh.lab.example.com`). `dsh-static-token` only configures authentication; routing and host validation remain DSH host settings.
-3. **Internal Host Property:** This plugin overrides `ctx.connection.browserAuth.launchToken`. Major upstream DSH updates that refactor connection internals might require corresponding plugin updates.
+3. **Internal Host Property:** On DSH < 0.4.0 this plugin overrides `ctx.connection.browserAuth.launchToken`. On DSH >= 0.4.0 the cookie is signed by the plugin itself (HMAC-SHA256, key derived from the static token) and bound to the request authority; major upstream DSH updates that refactor connection internals might require corresponding plugin updates.
 
 ---
 
@@ -99,7 +103,7 @@ DSH will set its standard 30-day signed session cookie and redirect to the clean
 Run the included test suite using Node.js:
 
 ```bash
-node test.js
+node --test test.js
 ```
 
 ---
